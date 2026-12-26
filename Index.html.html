@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skybound — Browser Flight Simulator</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#87b9df;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff}
+  #game{position:fixed;inset:0} canvas{display:block}
+  .panel{background:rgba(8,20,35,.72);border:1px solid rgba(255,255,255,.22);border-radius:12px;backdrop-filter:blur(8px);padding:12px 14px;box-shadow:0 8px 28px #06111c33}
+  #brand{position:absolute;top:14px;left:14px;font-weight:800;letter-spacing:.12em;font-size:13px}
+  #hud{position:absolute;top:14px;right:14px;min-width:175px;font:12px/1.8 ui-monospace,SFMono-Regular,monospace}
+  #hud b{float:right;color:#9ee7ff;font-weight:700}
+  #help{position:absolute;left:14px;bottom:14px;max-width:330px;font-size:12px;line-height:1.6}
+  #help strong{color:#a8e8ff}
+  #status{color:#a8e8ff;font-weight:700;margin-bottom:4px}
+  #centerMsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;text-shadow:0 2px 10px #0008;pointer-events:none}
+  #centerMsg h1{font-size:clamp(28px,5vw,54px);margin:0;letter-spacing:.08em}
+  #centerMsg p{margin:8px 0;font-size:14px}
+  #toolbar{position:absolute;right:14px;bottom:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  button{border:1px solid #ffffff55;border-radius:9px;background:#10283ddd;color:white;padding:10px 13px;font-weight:650;cursor:pointer}
+  button:hover{background:#1b4565}
+  #mobile{display:none;position:absolute;inset:auto 12px 110px;justify-content:space-between;pointer-events:none}
+  #mobile button{pointer-events:auto;width:64px;height:56px;font-size:20px;background:#10283dcc}
+  @media(max-width:700px){#help{max-width:230px;font-size:10px}#hud{font-size:10px;min-width:140px;padding:8px}#mobile{display:flex}#toolbar{bottom:12px;left:12px;right:12px}#toolbar button{padding:8px;font-size:11px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="brand" class="panel">SKYBOUND <span style="color:#8edfff">FLIGHT SIM</span></div>
+<div id="hud" class="panel">
+  <div id="status">READY — CESSNA 172</div>
+  SPEED <b id="speed">0 kt</b><br>
+  ALTITUDE <b id="alt">0 ft</b><br>
+  HEADING <b id="heading">000°</b><br>
+  VERTICAL SPEED <b id="vs">0 ft/min</b><br>
+  THROTTLE <b id="thr">0%</b><br>
+  FLAPS <b id="flap">0°</b>
+</div>
+<div id="centerMsg">
+  <h1>SKYBOUND</h1>
+  <p>Browser Flight Simulator · Cessna-style trainer</p>
+  <p>Press <b>START FLIGHT</b> to begin</p>
+</div>
+<div id="help" class="panel">
+  <div id="status2"><strong>CONTROLS</strong></div>
+  W / S — pitch · A / D — roll · Q / E — rudder<br>
+  ↑ / ↓ — throttle · F — flaps · G — landing gear<br>
+  C — camera · Space — pause · R — reset
+</div>
+<div id="toolbar">
+  <button id="start">START FLIGHT</button>
+  <button id="camera">CAMERA: CHASE</button>
+  <button id="reset">RESET</button>
+</div>
+<div id="mobile">
+  <button data-key="a">◀</button><button data-key="w">▲</button><button data-key="s">▼</button><button data-key="d">▶</button>
+</div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const mount=document.querySelector('#game');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87b9df);
+scene.fog=new THREE.Fog(0x87b9df,1800,9000);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,20000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+mount.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xd9efff,0x526044,2.0));
+const sun=new THREE.DirectionalLight(0xfff1d2,2.3); sun.position.set(-500,900,300); sun.castShadow=true; scene.add(sun);
+
+const mat=(color,roughness=.75)=>new THREE.MeshStandardMaterial({color,roughness});
+const grass=mat(0x527c45), asphalt=mat(0x343b43), white=mat(0xf3f3e9), yellow=mat(0xf4c542), metal=mat(0xb9c7d0,.35), glass=new THREE.MeshStandardMaterial({color:0x183b50,metalness:.35,roughness:.18});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(16000,16000),grass); ground.rotation.x=-Math.PI/2; ground.position.y=-2; ground.receiveShadow=true; scene.add(ground);
+
+// Runway, markings and taxiway
+const runway=new THREE.Mesh(new THREE.BoxGeometry(100,1,1800),asphalt); runway.position.set(0,-1.5,-450); runway.receiveShadow=true; scene.add(runway);
+const taxi=new THREE.Mesh(new THREE.BoxGeometry(48,.5,700),asphalt); taxi.position.set(100,-1.65,80); scene.add(taxi);
+function stripe(x,z,w,d,material=white){const m=new THREE.Mesh(new THREE.BoxGeometry(w,.15,d),material);m.position.set(x,-.92,z);scene.add(m)}
+for(let z=-1270;z<420;z+=100) stripe(0,z,2,48);
+for(let z=-1260;z<-1200;z+=22){stripe(-24,z,5,12);stripe(24,z,5,12)}
+stripe(-43, -450,2,1700);stripe(43,-450,2,1700);
+for(let x=-600;x<=600;x+=100){const h= new THREE.Mesh(new THREE.BoxGeometry(2,1,2),yellow);h.position.set(x,-1,500);scene.add(h)}
+
+// Distant low-poly hills
+for(let i=0;i<55;i++){const h=120+Math.random()*380,r=180+Math.random()*330;const geo=new THREE.ConeGeometry(r,h,6);const hill=new THREE.Mesh(geo,mat(i%2?0x668b70:0x748e79));hill.position.set((Math.random()-.5)*6500,h/2-3,-2500-Math.random()*4500);scene.add(hill)}
+
+// Clouds
+const cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
+for(let i=0;i<45;i++){const g=new THREE.Group();for(let j=0;j<5;j++){const s=new THREE.Mesh(new THREE.SphereGeometry(35+Math.random()*35,10,8),cloudMat);s.position.set(j*45,Math.random()*20,Math.random()*25);g.add(s)}g.position.set((Math.random()-.5)*7000,450+Math.random()*650,-Math.random()*7000);scene.add(g)}
+
+// Procedural single-engine trainer aircraft, nose points toward -Z
+const plane=new THREE.Group(); scene.add(plane);
+const fus=new THREE.Mesh(new THREE.CylinderGeometry(2.15,2.6,23,16),mat(0xe5e9eb,.42));fus.rotation.x=Math.PI/2;fus.position.z=-1;fus.castShadow=true;plane.add(fus);
+const nose=new THREE.Mesh(new THREE.ConeGeometry(2.15,7,16),mat(0xd7e0e7,.4));nose.rotation.x=-Math.PI/2;nose.position.z=-15;plane.add(nose);
+const tail=new THREE.Mesh(new THREE.ConeGeometry(2.3,5,16),mat(0xe5e9eb));tail.rotation.x=Math.PI/2;tail.position.z=12;plane.add(tail);
+const wing=new THREE.Mesh(new THREE.BoxGeometry(42,.65,6.2),mat(0xe8edf0,.4));wing.position.set(0,1,0);wing.castShadow=true;plane.add(wing);
+const tailWing=new THREE.Mesh(new THREE.BoxGeometry(14,.45,3.5),mat(0xe8edf0));tailWing.position.set(0,2,11);plane.add(tailWing);
+const fin=new THREE.Mesh(new THREE.BoxGeometry(.55,5,4),mat(0xe8edf0));fin.position.set(0,4,11);plane.add(fin);
+const cockpit=new THREE.Mesh(new THREE.SphereGeometry(3.1,16,12,0,Math.PI*2,0,Math.PI/2),glass);cockpit.scale.set(1.25,.8,2);cockpit.position.set(0,3,-3);plane.add(cockpit);
+const prop=new THREE.Group();prop.position.set(0,0,-19);plane.add(prop);
+const hub=new THREE.Mesh(new THREE.SphereGeometry(.8,12,8),metal);prop.add(hub);
+for(let i=0;i<2;i++){const blade=new THREE.Mesh(new THREE.BoxGeometry(.55,8,.35),mat(0x222b32));blade.rotation.z=i*Math.PI/2;blade.position.y=0;prop.add(blade)}
+// Wheels
+function wheel(x,y,z){const w=new THREE.Mesh(new THREE.TorusGeometry(1.05,.32,8,16),mat(0x17191c));w.rotation.y=Math.PI/2;w.position.set(x,y,z);plane.add(w)}
+wheel(-4,-3,5);wheel(4,-3,5);wheel(0,-3,-11);
+const gearParts=[]; // fixed landing gear in this starter model
+
+const keys={}; let started=false,paused=false,cameraMode=0,flaps=0,gear=true;
+let speed=0,throttle=0,altitude=8,heading=0,pitch=0,roll=0,vs=0;
+let position=new THREE.Vector3(0,7,420);
+let last=performance.now();
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function reset(){position.set(0,7,420);speed=0;throttle=0;heading=0;pitch=0;roll=0;vs=0;flaps=0;gear=true;plane.position.copy(position);plane.rotation.set(0,0,0)}
+reset();
+function setCamera(){if(cameraMode===0){const offset=new THREE.Vector3(0,10,30).applyQuaternion(plane.quaternion);camera.position.copy(plane.position).add(offset);camera.lookAt(plane.position.clone().add(new THREE.Vector3(0,0,-35).applyQuaternion(plane.quaternion)))}else if(cameraMode===1){const offset=new THREE.Vector3(0,3,0).applyQuaternion(plane.quaternion);camera.position.copy(plane.position).add(offset);camera.quaternion.copy(plane.quaternion)}else{camera.position.set(position.x+95,position.y+65,position.z+95);camera.lookAt(plane.position)}}
+function update(dt){
+ if(!started||paused)return;
+ const pRate=0.65, rRate=0.9;
+ pitch+=((keys.w?1:0)-(keys.s?1:0))*pRate*dt;
+ roll+=((keys.a?1:0)-(keys.d?1:0))*rRate*dt;
+ pitch*=Math.pow(.985,dt*60);roll*=Math.pow(.985,dt*60);
+ pitch=clamp(pitch,-.48,.48);roll=clamp(roll,-.85,.85);
+ heading+=(keys.e?1:0)*.42*dt-(keys.q?1:0)*.42*dt;
+ throttle=clamp(throttle+((keys.ArrowUp?1:0)-(keys.ArrowDown?1:0))*34*dt,0,100);
+ const targetSpeed=throttle*1.15; speed+=(targetSpeed-speed)*Math.min(1,dt*.18);
+ const lift=Math.max(0,(speed-28)*.22)+(flaps?3:0);
+ const climb=(pitch*speed*.48)+(lift-12)*.035;
+ vs=clamp(climb,-18,22);
+ position.y+=vs*dt;
+ if(position.y<7){position.y=7; if(speed>43&&pitch>.04)position.y+=Math.max(0,climb)*dt}
+ const turnRate=Math.sin(roll)*Math.max(.08,speed/110)*.48;
+ heading+=turnRate*dt;
+ const dir=new THREE.Vector3(-Math.sin(heading),0,-Math.cos(heading));
+ position.addScaledVector(dir,speed*.55*dt);
+ // runway friction when on ground
+ if(position.y<=7.01&&speed<34){speed=Math.max(0,speed-5*dt)}
+ plane.position.copy(position);
+ plane.rotation.order='YXZ';plane.rotation.y=heading;plane.rotation.x=-pitch;plane.rotation.z=-roll;
+ prop.rotation.z+=dt*(12+throttle*.8);
+}
+function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.04);last=now;update(dt);setCamera();renderer.render(scene,camera);
+ const knots=Math.round(speed*.87),feet=Math.max(0,Math.round((position.y-7)*3.281));
+ document.querySelector('#speed').textContent=knots+' kt';document.querySelector('#alt').textContent=feet+' ft';
+ document.querySelector('#heading').textContent=String((Math.round((heading*180/Math.PI+360)%360))).padStart(3,'0')+'°';
+ document.querySelector('#vs').textContent=Math.round(vs*196.85)+' ft/min';document.querySelector('#thr').textContent=Math.round(throttle)+'%';document.querySelector('#flap').textContent=flaps+'°';
+ document.querySelector('#status').textContent=paused?'PAUSED':(started?'ENGINE RUNNING':'READY — CESSNA 172');
+}
+requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+addEventListener('keydown',e=>{keys[e.key]=true;keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown',' '].includes(e.key))e.preventDefault();if(e.repeat)return;
+ if(e.key.toLowerCase()==='c'){cameraMode=(cameraMode+1)%3;document.querySelector('#camera').textContent=['CAMERA: CHASE','CAMERA: COCKPIT','CAMERA: TOWER'][cameraMode]}
+ if(e.key.toLowerCase()==='f')flaps=flaps===0?10:flaps===10?20:0;
+ if(e.key.toLowerCase()==='g')gear=!gear;
+ if(e.code==='Space'&&started)paused=!paused;
+ if(e.key.toLowerCase()==='r')reset();
+});
+addEventListener('keyup',e=>{keys[e.key]=false;keys[e.key.toLowerCase()]=false});
+document.querySelector('#start').onclick=()=>{started=true;paused=false;document.querySelector('#centerMsg').style.display='none';document.querySelector('#start').textContent='FLIGHT ACTIVE'};
+document.querySelector('#reset').onclick=()=>{reset();started=true;paused=false;document.querySelector('#centerMsg').style.display='none'};
+document.querySelector('#camera').onclick=()=>{cameraMode=(cameraMode+1)%3;document.querySelector('#camera').textContent=['CAMERA: CHASE','CAMERA: COCKPIT','CAMERA: TOWER'][cameraMode]};
+document.querySelectorAll('#mobile button').forEach(b=>{const k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+</script>
+</body>
+</html>
