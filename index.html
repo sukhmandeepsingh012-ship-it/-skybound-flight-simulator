@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Final Approach 3D — A320</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #87ceeb;
+      font-family: 'Courier New', monospace;
+      color: #0f172a;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #00ff9c;
+      pointer-events: none;
+      z-index: 5;
+    }
+    #papi {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      padding: 8px 12px;
+      border-radius: 6px;
+      text-align: center;
+      color: #00ff9c;
+      pointer-events: none;
+      font-size: 11px;
+      z-index: 5;
+    }
+    .papi-row {
+      display: flex;
+      gap: 7px;
+      margin-top: 5px;
+      justify-content: center;
+    }
+    .light {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff2e2e;
+      box-shadow: 0 0 8px #ff2e2e;
+    }
+    .light.white {
+      background: #ffffff;
+      box-shadow: 0 0 10px #ffffff;
+    }
+    #reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 26px;
+      height: 26px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      opacity: 0.75;
+    }
+    #reticle::before, #reticle::after {
+      content: '';
+      position: absolute;
+      background: #0f172a;
+    }
+    #reticle::before { top: 12px; left: 0; width: 26px; height: 2px; }
+    #reticle::after { left: 12px; top: 0; width: 2px; height: 26px; }
+
+    /* Mobile Touch Controls */
+    #joystick-zone {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.35);
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      touch-action: none;
+      z-index: 10;
+    }
+    #joystick-knob {
+      position: absolute;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: rgba(0, 255, 156, 0.55);
+      border: 2px solid #00ff9c;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #throttle-zone {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      width: 58px;
+      height: 150px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.35);
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      touch-action: none;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      overflow: hidden;
+    }
+    #throttle-fill {
+      width: 100%;
+      height: 65%;
+      background: linear-gradient(to top, rgba(2, 132, 199, 0.8), rgba(56, 189, 248, 0.95));
+      pointer-events: none;
+    }
+    #throttle-label {
+      position: fixed;
+      bottom: 180px;
+      right: 24px;
+      width: 58px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: #0f172a;
+      text-shadow: 0 1px 2px rgba(255,255,255,0.8);
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(4px);
+      text-align: center;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      z-index: 20;
+    }
+    #overlay h1 {
+      margin: 0 0 8px;
+      font-size: clamp(28px, 6vw, 42px);
+      color: #38bdf8;
+      letter-spacing: 2px;
+    }
+    #overlay p {
+      margin: 4px 0 20px;
+      font-size: 15px;
+      color: #e2e8f0;
+      max-width: 440px;
+      line-height: 1.5;
+    }
+    button {
+      padding: 13px 32px;
+      font-size: 17px;
+      font-weight: 700;
+      color: #061020;
+      background: #38bdf8;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:active { background: #7dd3fc; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    ALT: <span id="alt">0</span> ft<br>
+    SPD: <span id="spd">0</span> kts<br>
+    THR: <span id="thr">65</span>%<br>
+    V/S: <span id="vs">0</span> fpm<br>
+    DIST: <span id="dist">0</span> m
+  </div>
+
+  <div id="papi">
+    PAPI GLIDESLOPE
+    <div class="papi-row">
+      <div class="light" id="p1"></div>
+      <div class="light" id="p2"></div>
+      <div class="light" id="p3"></div>
+      <div class="light" id="p4"></div>
+    </div>
+  </div>
+
+  <div id="reticle"></div>
+
+  <!-- Mobile Controls -->
+  <div id="joystick-zone">
+    <div id="joystick-knob"></div>
+  </div>
+  <div id="throttle-label">THR</div>
+  <div id="throttle-zone">
+    <div id="throttle-fill"></div>
+  </div>
+
+  <div id="overlay">
+    <h1 id="title">FINAL APPROACH 3D — A320</h1>
+    <p id="subtitle">
+      Line up with the runway, keep the PAPI lights balanced (2 white / 2 red), and touch down gently.<br>
+      <b>Mobile:</b> Left pad to steer/pitch • Right bar for throttle<br>
+      <b>Desktop:</b> <b>W/S</b> Pitch • <b>A/D</b> Bank • <b>Q/E</b> Throttle
+    </p>
+    <button id="startBtn">Start Approach</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // Daytime sky & atmosphere
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0xcfe9ff, 350, 2200);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 2500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    // Daytime lighting
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x4d7c0f, 1.15));
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.45);
+    sun.position.set(350, 600, 200);
+    scene.add(sun);
+
+    // Ground (daytime grass)
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(6000, 6000),
+      new THREE.MeshStandardMaterial({ color: 0x4a7c44, roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // Fluffy daytime clouds
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+    for (let i = 0; i < 32; i++) {
+      const cloud = new THREE.Group();
+      for (let p = 0; p < 4; p++) {
+        const puff = new THREE.Mesh(
+          new THREE.SphereGeometry(22 + Math.random() * 20, 10, 8),
+          cloudMat
+        );
+        puff.position.set((p - 1.5) * 24, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 16);
+        puff.scale.y = 0.55;
+        cloud.add(puff);
+      }
+      cloud.position.set((Math.random() - 0.5) * 2400, 220 + Math.random() * 140, -1000 + Math.random() * 2600);
+      scene.add(cloud);
+    }
+
+    // Runway
+    const rwyLength = 680;
+    const rwyWidth = 42;
+    const runway = new THREE.Mesh(
+      new THREE.BoxGeometry(rwyWidth, 0.25, rwyLength),
+      new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.9 })
+    );
+    runway.position.set(0, 0.12, -rwyLength / 2);
+    scene.add(runway);
+
+    // Centerline markings
+    const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (let z = -20; z > -rwyLength + 20; z -= 32) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 16), markMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.28, z);
+      scene.add(dash);
+    }
+
+    // Threshold piano keys
+    for (let i = -3; i <= 3; i++) {
+      if (i === 0) continue;
+      const key = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 26), markMat);
+      key.rotation.x = -Math.PI / 2;
+      key.position.set(i * 5, 0.29, -24);
+      scene.add(key);
+    }
+
+    // Subtle Edge & Approach Lights
+    const edgeLightGeo = new THREE.SphereGeometry(0.75, 6, 6);
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const greenMat = new THREE.MeshBasicMaterial({ color: 0x16a34a });
+    const amberMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+    for (let z = 0; z >= -rwyLength; z -= 40) {
+      [-rwyWidth / 2 - 1.5, rwyWidth / 2 + 1.5].forEach(x => {
+        const bulb = new THREE.Mesh(edgeLightGeo, z === 0 ? greenMat : whiteMat);
+        bulb.position.set(x, 0.65, z);
+        scene.add(bulb);
+      });
+    }
+    for (let z = 30; z <= 300; z += 30) {
+      const bulb = new THREE.Mesh(edgeLightGeo, amberMat);
+      bulb.position.set(0, 0.85, z);
+      scene.add(bulb);
+    }
+
+    // (Blue rings removed as requested)
+
+    // Scenery buildings (lighter daytime colors)
+    const bldgColors = [0xd1d5db, 0xe5e7eb, 0x9ca3af, 0xcbd5e1];
+    for (let i = 0; i < 60; i++) {
+      const h = 14 + Math.random() * 52;
+      const w = 16 + Math.random() * 24;
+      const d = 16 + Math.random() * 24;
+      const bldgMat = new THREE.MeshStandardMaterial({
+        color: bldgColors[Math.floor(Math.random() * bldgColors.length)],
+        roughness: 0.75
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bldgMat);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      mesh.position.set(side * (95 + Math.random() * 340), h / 2, -620 + Math.random() * 1400);
+      scene.add(mesh);
+    }
+
+    // Airbus A320 3D Model
+    function createA320() {
+      const a320 = new THREE.Group();
+      const whitePaint = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.15, roughness: 0.25 });
+      const bellyGrey = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.2, roughness: 0.35 });
+      const airbusBlue = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.25, roughness: 0.3 });
+      const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.35 });
+      const cockpitGlass = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.1 });
+
+      // Main cylindrical fuselage
+      const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 7.6, 20), whitePaint);
+      fuselage.rotation.x = Math.PI / 2;
+      a320.add(fuselage);
+
+      // Nose cone
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 16), whitePaint);
+      nose.scale.set(1, 0.92, 1.55);
+      nose.position.set(0, -0.05, -3.75);
+      a320.add(nose);
+
+      // Cockpit windshield band
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.32, 0.55), cockpitGlass);
+      windshield.position.set(0, 0.42, -3.95);
+      windshield.rotation.x = 0.28;
+      a320.add(windshield);
+
+      // Rear tapered tailcone
+      const tailCone = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.95, 2.8, 18), whitePaint);
+      tailCone.rotation.x = Math.PI / 2;
+      tailCone.position.set(0, 0.08, 5.15);
+      a320.add(tailCone);
+
+      // Wing-body fairing (grey belly bulge)
+      const fairing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.55, 3.0), bellyGrey);
+      fairing.position.set(0, -0.78, 0.05);
+      a320.add(fairing);
+
+      // Swept main wings (left & right) + sharklets
+      [-1, 1].forEach(side => {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 1.35), bellyGrey);
+        wing.position.set(side * 3.15, -0.45, 0.35);
+        wing.rotation.y = side * -0.34;
+        wing.rotation.z = side * 0.07;
+        a320.add(wing);
+
+        // Sharklet wingtip fence
+        const sharklet = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.85, 0.55), airbusBlue);
+        sharklet.position.set(side * 5.75, 0.12, 1.25);
+        sharklet.rotation.z = side * -0.22;
+        sharklet.rotation.y = side * -0.2;
+        a320.add(sharklet);
+
+        // Underwing turbofan engine nacelle (CFM56 / LEAP style)
+        const engineGroup = new THREE.Group();
+        const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.44, 1.55, 18), whitePaint);
+        nacelle.rotation.x = Math.PI / 2;
+        const intake = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.15, 16), darkMetal);
+        intake.rotation.x = Math.PI / 2;
+        intake.position.set(0, 0, -0.72);
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.9), bellyGrey);
+        pylon.position.set(0, 0.42, 0.15);
+        engineGroup.add(nacelle, intake, pylon);
+        engineGroup.position.set(side * 2.1, -0.92, -0.25);
+        a320.add(engineGroup);
+
+        // Horizontal stabilizer
+        const hStab = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.12, 0.85), bellyGrey);
+        hStab.position.set(side * 1.15, 0.18, 5.45);
+        hStab.rotation.y = side * -0.38;
+        a320.add(hStab);
+      });
+
+      // Vertical tail fin (Airbus blue)
+      const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.35, 1.55), airbusBlue);
+      vFin.position.set(0, 1.45, 5.35);
+      vFin.rotation.x = -0.32;
+      a320.add(vFin);
+
+      return a320;
+    }
+
+    const plane = createA320();
+    scene.add(plane);
+
+    // UI Elements
+    const overlay = document.getElementById('overlay');
+    const titleEl = document.getElementById('title');
+    const subtitleEl = document.getElementById('subtitle');
+    const startBtn = document.getElementById('startBtn');
+    const altEl = document.getElementById('alt');
+    const spdEl = document.getElementById('spd');
+    const thrEl = document.getElementById('thr');
+    const vsEl = document.getElementById('vs');
+    const distEl = document.getElementById('dist');
+    const throttleFill = document.getElementById('throttle-fill');
+    const papiLights = [
+      document.getElementById('p1'),
+      document.getElementById('p2'),
+      document.getElementById('p3'),
+      document.getElementById('p4')
+    ];
+
+    let running = false;
+    let pitch = -0.04;
+    let roll = 0;
+    let yaw = 0;
+    let throttle = 0.65;
+    let speed = 58;
+    const keys = {};
+
+    // Keyboard Controls
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    // Mobile Virtual Joystick
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    let joyActive = false;
+    let joyX = 0;
+    let joyY = 0;
+    let joyTouchId = null;
+
+    function updateJoystick(clientX, clientY) {
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width / 2 - 20;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      joyX = dx / maxR;
+      joyY = dy / maxR;
+    }
+
+    joyZone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (joyTouchId === null) {
+        const t = e.changedTouches[0];
+        joyTouchId = t.identifier;
+        joyActive = true;
+        updateJoystick(t.clientX, t.clientY);
+      }
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          updateJoystick(t.clientX, t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    function resetJoystick(e) {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          joyTouchId = null;
+          joyActive = false;
+          joyX = 0;
+          joyY = 0;
+          joyKnob.style.transform = 'translate(-50%, -50%)';
+          break;
+        }
+      }
+    }
+    joyZone.addEventListener('touchend', resetJoystick);
+    joyZone.addEventListener('touchcancel', resetJoystick);
+
+    // Mobile Throttle Slider
+    const thrZone = document.getElementById('throttle-zone');
+    let thrTouchId = null;
+
+    function updateThrottle(clientY) {
+      const rect = thrZone.getBoundingClientRect();
+      const ratio = 1 - (clientY - rect.top) / rect.height;
+      throttle = THREE.MathUtils.clamp(ratio, 0.1, 1.0);
+      throttleFill.style.height = `${throttle * 100}%`;
+    }
+
+    thrZone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (thrTouchId === null) {
+        const t = e.changedTouches[0];
+        thrTouchId = t.identifier;
+        updateThrottle(t.clientY);
+      }
+    }, { passive: false });
+
+    thrZone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === thrTouchId) {
+          updateThrottle(t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    function endThrottle(e) {
+      for (const t of e.changedTouches) {
+        if (t.identifier === thrTouchId) {
+          thrTouchId = null;
+          break;
+        }
+      }
+    }
+    thrZone.addEventListener('touchend', endThrottle);
+    thrZone.addEventListener('touchcancel', endThrottle);
+
+    function resetFlight() {
+      plane.position.set((Math.random() * 2 - 1) * 45, 105, 1180);
+      pitch = -0.04;
+      roll = 0;
+      yaw = 0;
+      throttle = 0.65;
+      throttleFill.style.height = '65%';
+      speed = 58;
+      overlay.style.display = 'none';
+      running = true;
+    }
+
+    function endFlight(title, msg) {
+      running = false;
+      titleEl.textContent = title;
+      subtitleEl.innerHTML = msg;
+      startBtn.textContent = 'Fly Again';
+      overlay.style.display = 'flex';
+    }
+
+    startBtn.addEventListener('click', resetFlight);
+
+    const clock = new THREE.Clock();
+    const forward = new THREE.Vector3();
+
+    function updatePAPI() {
+      const dist = Math.max(10, plane.position.z + 40);
+      const angleDeg = THREE.MathUtils.radToDeg(Math.atan2(plane.position.y, dist));
+      const thresholds = [2.6, 3.6, 4.8, 5.8];
+      papiLights.forEach((el, idx) => {
+        el.classList.toggle('white', angleDeg > thresholds[idx]);
+      });
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (running) {
+        // Keyboard inputs
+        if (keys['KeyW'] || keys['ArrowUp']) pitch -= 0.7 * dt;
+        if (keys['KeyS'] || keys['ArrowDown']) pitch += 0.7 * dt;
+        if (keys['KeyA'] || keys['ArrowLeft']) roll += 1.2 * dt;
+        if (keys['KeyD'] || keys['ArrowRight']) roll -= 1.2 * dt;
+
+        if (keys['KeyE'] || keys['ShiftLeft'] || keys['ShiftRight']) {
+          throttle = Math.min(1, throttle + 0.5 * dt);
+          throttleFill.style.height = `${throttle * 100}%`;
+        }
+        if (keys['KeyQ'] || keys['ControlLeft'] || keys['ControlRight']) {
+          throttle = Math.max(0.1, throttle - 0.5 * dt);
+          throttleFill.style.height = `${throttle * 100}%`;
+        }
+
+        // Mobile joystick inputs
+        if (joyActive) {
+          roll -= joyX * 1.35 * dt;
+          pitch += joyY * 0.75 * dt;
+        }
+
+        // Gentle self-leveling when not steering
+        const steeringKeyboard = keys['KeyA'] || keys['KeyD'] || keys['ArrowLeft'] || keys['ArrowRight'];
+        if (!steeringKeyboard && (!joyActive || Math.abs(joyX) < 0.08)) {
+          roll = THREE.MathUtils.lerp(roll, 0, dt * 1.4);
+        }
+
+        pitch = THREE.MathUtils.clamp(pitch, -0.55, 0.55);
+        roll = THREE.MathUtils.clamp(roll, -0.85, 0.85);
+        yaw += roll * 0.55 * dt;
+
+        const targetSpeed = 32 + throttle * 65;
+        speed = THREE.MathUtils.lerp(speed, targetSpeed - Math.sin(pitch) * 18, dt * 1.5);
+        speed = Math.max(25, speed);
+
+        plane.rotation.order = 'YXZ';
+        plane.rotation.set(pitch, yaw, roll);
+
+        forward.set(0, 0, -1).applyQuaternion(plane.quaternion);
+        plane.position.addScaledVector(forward, speed * dt);
+
+        const vsFpm = forward.y * speed * 196.85;
+
+        altEl.textContent = Math.max(0, Math.round(plane.position.y * 3.28));
+        spdEl.textContent = Math.round(speed * 1.944);
+        thrEl.textContent = Math.round(throttle * 100);
+        vsEl.textContent = Math.round(vsFpm);
+        distEl.textContent = Math.max(0, Math.round(plane.position.z));
+        updatePAPI();
+
+        if (plane.position.y <= 1.4) {
+          plane.position.y = 1.4;
+          const onRunway =
+            plane.position.z <= 10 &&
+            plane.position.z >= -rwyLength &&
+            Math.abs(plane.position.x) <= rwyWidth / 2;
+
+          if (!onRunway) {
+            endFlight('OFF RUNWAY', `You touched down outside the runway.<br>Sink rate: <b>${Math.round(vsFpm)} fpm</b>`);
+          } else if (vsFpm < -850 || Math.abs(roll) > 0.35 || Math.abs(pitch) > 0.3) {
+            endFlight('HARD LANDING', `Too steep or banked on touchdown!<br>Sink rate: <b>${Math.round(vsFpm)} fpm</b> • Bank: <b>${Math.round(THREE.MathUtils.radToDeg(roll))}°</b>`);
+          } else {
+            const rating = vsFpm > -250 ? 'BUTTER! 🧈' : vsFpm > -500 ? 'Smooth Landing!' : 'Safe Touchdown';
+            endFlight(rating, `Landed the A320 on the runway.<br>Sink rate: <b>${Math.round(vsFpm)} fpm</b> • Speed: <b>${Math.round(speed * 1.944)} kts</b>`);
+          }
+        }
+      }
+
+      const camOffset = new THREE.Vector3(0, 4.6, 15.5).applyQuaternion(plane.quaternion);
+      camera.position.lerp(plane.position.clone().add(camOffset), 0.12);
+      const lookTarget = plane.position.clone().add(new THREE.Vector3(0, 0.5, -22).applyQuaternion(plane.quaternion));
+      camera.lookAt(lookTarget);
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    resetFlight();
+    running = false;
+    overlay.style.display = 'flex';
+    animate();
+  </script>
+</body>
+</html>
